@@ -219,7 +219,6 @@ class BatchTextExporter:
     """
     将标注/提示词批量导出为 .txt 文件。
     每个文件名与原图/视频帧严格一一对应（通过 filenames 输入）。
-    声明 INPUT_IS_LIST 以接收完整列表，避免 ComfyUI 逐条展开导致错乱。
     """
 
     @classmethod
@@ -239,68 +238,47 @@ class BatchTextExporter:
             },
         }
 
-    RETURN_TYPES = ("STRING", "INT")
-    RETURN_NAMES = ("report", "saved_count")
-    OUTPUT_IS_LIST = (False, False)
-    # 关键：声明接收列表输入，防止 ComfyUI 逐条展开
-    INPUT_IS_LIST = True
+    RETURN_TYPES = ("STRING",)
+    RETURN_NAMES = ("report",)
     OUTPUT_NODE = True
     FUNCTION = "export"
     CATEGORY = "BatchPrompt"
 
     def export(self, texts, filenames, output_folder,
-               overwrite=None, encoding=None):
-        """
-        因为 INPUT_IS_LIST = True，所有参数都会以列表形式传入。
-        需要自己解包非列表参数。
-        """
-
-        # ---- 解包参数（INPUT_IS_LIST=True 时所有参数都是 list）----
-        # output_folder: 只取第一个值
-        if isinstance(output_folder, list):
-            output_folder = output_folder[0]
-        output_folder = output_folder.strip()
-
-        # overwrite: 只取第一个值
-        if isinstance(overwrite, list):
-            overwrite = overwrite[0]
-        if overwrite is None:
-            overwrite = True
-
-        # encoding: 只取第一个值
-        if isinstance(encoding, list):
-            encoding = encoding[0]
-        if encoding is None:
-            encoding = "utf-8"
-
-        # texts 和 filenames 保持为列表
+               overwrite=True, encoding="utf-8"):
+        # 统一转成列表（兼容单条和列表两种输入）
         if isinstance(texts, str):
             texts = [texts]
         if isinstance(filenames, str):
             filenames = [filenames]
+        if isinstance(overwrite, list):
+            overwrite = overwrite[0]
+        if isinstance(encoding, list):
+            encoding = encoding[0]
+        if isinstance(output_folder, list):
+            output_folder = output_folder[0]
 
-        # ---- 核心逻辑 ----
+        output_folder = output_folder.strip()
         if not output_folder:
-            raise ValueError("请指定输出文件夹路径")
+            print("[BatchPrompt] 导出跳过：未指定输出文件夹")
+            return ("未指定输出文件夹，跳过导出",)
 
         os.makedirs(output_folder, exist_ok=True)
 
         # 严格按 filenames 数量导出，不生成多余文件
         count = min(len(texts), len(filenames))
         if count == 0:
-            return ("没有可导出的内容", 0)
+            return ("没有可导出的内容",)
 
         saved = 0
         skipped = 0
         errors = 0
-        error_lines = []
 
         for i in range(count):
             name = filenames[i]
             text = texts[i]
             txt_path = os.path.join(output_folder, f"{name}.txt")
 
-            # 是否跳过已存在的文件
             if not overwrite and os.path.exists(txt_path):
                 skipped += 1
                 continue
@@ -311,20 +289,12 @@ class BatchTextExporter:
                 saved += 1
             except Exception as e:
                 errors += 1
-                error_lines.append(f"  {name}: {e}")
+                print(f"[BatchPrompt] 写入失败 {name}: {e}")
 
-        # 如果 texts 比 filenames 多，提示被忽略
-        ignored = len(texts) - count
-
-        report = f"导出完成: {saved} 保存, {skipped} 跳过, {errors} 失败"
-        if ignored > 0:
-            report += f", {ignored} 忽略(无对应文件名)"
-        report += f"\n输出目录: {output_folder}"
-        if error_lines:
-            report += "\n错误:\n" + "\n".join(error_lines)
-
+        report = (f"导出完成: {saved} 保存, {skipped} 跳过, "
+                  f"{errors} 失败, 目录: {output_folder}")
         print(f"[BatchPrompt] {report}")
-        return (report, saved)
+        return (report,)
 
 
 # ============================================================
